@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VeloDoc</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Belge ara…</string>
+    <string name="search_clear_content_description">Aramayı temizle</string>
+    <string name="search_icon_content_description">Ara</string>
+
+    <!-- Filter chips -->
+    <string name="filter_all">Tümü</string>
+    <string name="filter_pdf">PDF</string>
+    <string name="filter_word">Word</string>
+    <string name="filter_excel">Excel</string>
+    <string name="filter_powerpoint">PowerPoint</string>
+    <string name="filter_text">Metin</string>
+
+    <!-- File list & metadata -->
+    <string name="document_count_summary">%1$d belge</string>
+    <string name="file_type_pdf">PDF</string>
+    <string name="file_type_word">Word</string>
+    <string name="file_type_excel">Excel</string>
+    <string name="file_type_powerpoint">PowerPoint</string>
+    <string name="file_type_text">Metin</string>
+
+    <!-- Empty state -->
+    <string name="empty_state_title">Belge bulunamadı</string>
+    <string name="empty_state_subtitle">Arama terimini veya kategori filtresini değiştirmeyi deneyin.</string>
+    <string name="empty_state_no_files_subtitle">Cihazda desteklenen belge bulunamadı veya depolama izni gerekiyor.</string>
+    <string name="empty_state_reset_action">Filtreleri temizle</string>
+
+    <!-- Storage permission banner -->
+    <string name="storage_permission_banner_title">Depolama erişimi gerekiyor</string>
+    <string name="storage_permission_banner_subtitle">Cihazdaki tüm belgeleri otomatik listelemek için dosya erişim izni verin.</string>
+    <string name="storage_permission_grant_action">İzin Ver</string>
+
+    <!-- Actions & navigation -->
+    <string name="fab_open_document_content_description">Belge aç</string>
+    <string name="navigate_back_content_description">Geri</string>
+    <string name="error_unable_to_open_file">Dosya açılamadı.</string>
+
+    <!-- PDF Viewer -->
+    <string name="pdf_page_indicator">%1$d / %2$d</string>
+    <string name="pdf_page_content_description">Sayfa %1$d</string>
+    <string name="pdf_error_protected">Bu PDF dosyası parola korumalı olduğu için açılamıyor.</string>
+    <string name="pdf_error_load_failed">PDF dosyası okunamadı veya bozuk.</string>
+    <string name="pdf_empty_document">Bu PDF dosyasında sayfa bulunmuyor.</string>
+
+    <!-- Text Viewer -->
+    <string name="text_error_load_failed">Metin dosyası okunamadı.</string>
+    <string name="text_empty_document">Bu dosya boş.</string>
+
+    <!-- DOCX Viewer -->
+    <string name="docx_error_load_failed">DOCX belgesi okunamadı veya bozuk.</string>
+    <string name="docx_empty_document">Bu belgede okunabilir metin bulunmuyor.</string>
+
+    <!-- XLSX Viewer -->
+    <string name="xlsx_error_load_failed">XLSX çalışma kitabı okunamadı veya bozuk.</string>
+    <string name="xlsx_empty_sheet">Bu sayfada veri bulunmuyor.</string>
+    <string name="xlsx_truncated_notice">Performans için ilk %1$d satır gösteriliyor.</string>
+
+    <!-- PPTX Viewer -->
+    <string name="pptx_slide_indicator">%1$d / %2$d</string>
+    <string name="pptx_error_load_failed">PPTX sunumu okunamadı veya bozuk.</string>
+    <string name="pptx_empty_presentation">Bu sunumda slayt bulunmuyor.</string>
+    <string name="pptx_empty_slide">Bu slaytta metin bulunmuyor.</string>
+
+    <!-- Legacy Office Fallback -->
+    <string name="legacy_office_title">Eski İkili Format Desteklenmiyor</string>
+    <string name="legacy_office_subtitle">Yüksek hız ve düşük bellek kullanımı için yalnızca modern OOXML formatları (.docx, .xlsx, .pptx) yerleşik olarak desteklenir. Bu dosyayı başka bir uygulamada açabilirsiniz.</string>
+    <string name="legacy_office_open_external_action">Başka uygulamada aç</string>
+    <string name="legacy_office_no_external_app">Bu dosyayı açabilecek yüklü bir uygulama bulunamadı.</string>
+
+    <!-- Phase 4: Night Mode, In-Document Search, Pinning -->
+    <string name="pdf_night_mode_enable">Gece modunu aç</string>
+    <string name="pdf_night_mode_disable">Gece modunu kapat</string>
+    <string name="viewer_search_content_description">Belgede ara</string>
+    <string name="viewer_search_placeholder">Belgede ara…</string>
+    <string name="viewer_search_match_count">%1$d / %2$d</string>
+    <string name="viewer_search_previous_match">Önceki eşleşme</string>
+    <string name="viewer_search_next_match">Sonraki eşleşme</string>
+    <string name="viewer_search_close">Aramayı kapat</string>
+    <string name="pin_document_content_description">Belgeyi sabitle</string>
+    <string name="unpin_document_content_description">Sabitlemeyi kaldır</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Ayarlar</string>
+    <string name="settings_content_description">Ayarlar</string>
+    <string name="settings_section_appearance">Görünüm</string>
+    <string name="settings_theme_label">Tema</string>
+    <string name="settings_theme_system">Sistem</string>
+    <string name="settings_theme_light">Açık</string>
+    <string name="settings_theme_dark">Koyu</string>
+    <string name="settings_dynamic_color_title">Dinamik Renk (Material You)</string>
+    <string name="settings_dynamic_color_subtitle">Duvar kağıdı renk paletini kullan</string>
+    <string name="settings_section_storage">Depolama</string>
+    <string name="settings_clear_cache_title">Önbelleği Temizle</string>
+    <string name="settings_cache_cleared_snackbar">Önbellek temizlendi</string>
+    <string name="settings_section_about">Hakkında</string>
+    <string name="settings_version_format">Sürüm %1$s</string>
+    <string name="settings_privacy_badge">Tamamen Çevrimdışı • İnternet İzni Yok</string>
+</resources>

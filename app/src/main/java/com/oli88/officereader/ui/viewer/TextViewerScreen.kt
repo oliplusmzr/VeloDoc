@@ -1,0 +1,500 @@
+package com.oli88.officereader.ui.viewer
+
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.oli88.officereader.R
+import com.oli88.officereader.data.UserPreferencesRepository
+import com.oli88.officereader.model.DocumentFile
+import com.oli88.officereader.ui.viewer.components.RememberReadingPositionEffect
+import com.oli88.officereader.ui.viewer.components.SearchMatch
+import com.oli88.officereader.ui.viewer.components.ViewerSearchBar
+import com.oli88.officereader.ui.viewer.components.buildHighlightedText
+import com.oli88.officereader.util.IoCleanupScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+private const val INITIAL_CHUNK_LINES = 400
+private const val NEXT_CHUNK_LINES = 400
+private const val PREFETCH_THRESHOLD_LINES = 80
+private const val STREAM_BUFFER_BYTES = 16 * 1024
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TextViewerScreen(
+    document: DocumentFile,
+    preferencesRepository: UserPreferencesRepository,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val appContext = LocalContext.current.applicationContext
+    val listState = rememberLazyListState()
+
+    val lines = remember(document.uriString) { mutableStateListOf<String>() }
+    var readerSession by remember(document.uriString) { mutableStateOf<StreamingTextSession?>(null) }
+    var isInitialLoading by remember(document.uriString) { mutableStateOf(true) }
+    var isLoadingChunk by remember(document.uriString) { mutableStateOf(false) }
+    var hasMoreLines by remember(document.uriString) { mutableStateOf(false) }
+    var loadError by remember(document.uriString) { mutableStateOf(false) }
+
+    var isSearchOpen by remember(document.uriString) { mutableStateOf(false) }
+    var searchQuery by remember(document.uriString) { mutableStateOf("") }
+    var searchMatches by remember(document.uriString) { mutableStateOf<List<SearchMatch>>(emptyList()) }
+    var activeMatchIdx by remember(document.uriString) { mutableIntStateOf(0) }
+
+    LaunchedEffect(document.uriString) {
+        isInitialLoading = true
+        loadError = false
+        lines.clear()
+
+        val opened = StreamingTextSession.open(
+            contentResolver = appContext.contentResolver,
+            uri = Uri.parse(document.uriString)
+        )
+        if (opened == null) {
+            loadError = true
+            isInitialLoading = false
+            return@LaunchedEffect
+        }
+        if (!coroutineContext.isActive) {
+            withContext(NonCancellable) { opened.close() }
+            return@LaunchedEffect
+        }
+
+        readerSession = opened
+        val savedIndex = preferencesRepository.getReadingPosition(document.uriString)
+        val firstChunk = opened.readNextChunk(INITIAL_CHUNK_LINES)
+        lines.addAll(firstChunk.lines)
+        var more = firstChunk.hasMore
+
+        // Pre-stream enough lines to reach the saved reading position if resuming deep in the file.
+        while (more && lines.size <= savedIndex) {
+            val chunk = opened.readNextChunk(NEXT_CHUNK_LINES)
+            lines.addAll(chunk.lines)
+            more = chunk.hasMore
+        }
+
+        hasMoreLines = more
+        isInitialLoading = false
+    }
+
+    RememberReadingPositionEffect(
+        documentKey = document.uriString,
+        listState = listState,
+        itemCount = lines.size,
+        isContentReady = !isInitialLoading && !loadError && lines.isNotEmpty(),
+        preferencesRepository = preferencesRepository
+    )
+
+    DisposableEffect(readerSession) {
+        onDispose {
+            val session = readerSession
+            if (session != null) {
+                IoCleanupScope.scope.launch {
+                    session.close()
+                }
+            }
+        }
+    }
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            if (!hasMoreLines || isLoadingChunk || lines.isEmpty()) {
+                false
+            } else {
+                val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisibleIndex >= lines.size - PREFETCH_THRESHOLD_LINES
+            }
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore) {
+        val session = readerSession ?: return@LaunchedEffect
+        if (shouldLoadMore && !isLoadingChunk) {
+            isLoadingChunk = true
+            try {
+                val nextChunk = session.readNextChunk(NEXT_CHUNK_LINES)
+                if (nextChunk.lines.isNotEmpty()) {
+                    lines.addAll(nextChunk.lines)
+                }
+                hasMoreLines = nextChunk.hasMore
+            } finally {
+                isLoadingChunk = false
+            }
+        }
+    }
+
+    // Run case-insensitive search asynchronously on Dispatchers.Default.
+    LaunchedEffect(searchQuery, lines.size) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isEmpty()) {
+            searchMatches = emptyList()
+            activeMatchIdx = 0
+        } else {
+            val snapshot = lines.toList()
+            val found = withContext(Dispatchers.Default) {
+                val results = ArrayList<SearchMatch>()
+                val qLen = trimmed.length
+                for (lineIdx in snapshot.indices) {
+                    val line = snapshot[lineIdx]
+                    var start = 0
+                    while (start <= line.length - qLen) {
+                        val pos = line.indexOf(trimmed, startIndex = start, ignoreCase = true)
+                        if (pos < 0) break
+                        results.add(SearchMatch(itemIndex = lineIdx, charStart = pos))
+                        start = pos + qLen
+                    }
+                }
+                results
+            }
+            searchMatches = found
+            activeMatchIdx = if (found.isNotEmpty()) {
+                activeMatchIdx.coerceIn(0, found.lastIndex)
+            } else {
+                0
+            }
+        }
+    }
+
+    val activeMatch = searchMatches.getOrNull(activeMatchIdx)
+    LaunchedEffect(activeMatch) {
+        if (activeMatch != null) {
+            listState.animateScrollToItem(activeMatch.itemIndex)
+        }
+    }
+
+    val codeTextStyle = remember {
+        TextStyle(
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            lineHeight = 20.sp
+        )
+    }
+
+    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
+    val activeBg = MaterialTheme.colorScheme.primary
+    val activeFg = MaterialTheme.colorScheme.onPrimary
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = document.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.navigate_back_content_description)
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                if (isSearchOpen) {
+                                    isSearchOpen = false
+                                    searchQuery = ""
+                                } else {
+                                    isSearchOpen = true
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.viewer_search_content_description)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+
+                if (isSearchOpen) {
+                    ViewerSearchBar(
+                        query = searchQuery,
+                        onQueryChange = {
+                            searchQuery = it
+                            activeMatchIdx = 0
+                        },
+                        currentMatchIndex = activeMatchIdx,
+                        totalMatches = searchMatches.size,
+                        onPreviousMatch = {
+                            if (searchMatches.isNotEmpty()) {
+                                activeMatchIdx = if (activeMatchIdx == 0) {
+                                    searchMatches.lastIndex
+                                } else {
+                                    activeMatchIdx - 1
+                                }
+                            }
+                        },
+                        onNextMatch = {
+                            if (searchMatches.isNotEmpty()) {
+                                activeMatchIdx = (activeMatchIdx + 1) % searchMatches.size
+                            }
+                        },
+                        onClose = {
+                            isSearchOpen = false
+                            searchQuery = ""
+                        }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when {
+                isInitialLoading -> {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
+                loadError -> {
+                    Text(
+                        text = stringResource(R.string.text_error_load_failed),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 32.dp)
+                    )
+                }
+                lines.isEmpty() -> {
+                    Text(
+                        text = stringResource(R.string.text_empty_document),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 32.dp)
+                    )
+                }
+                else -> {
+                    val activeQuery = searchQuery.trim()
+                    SelectionContainer(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            itemsIndexed(
+                                items = lines,
+                                key = { index, _ -> index },
+                                contentType = { _, _ -> "text_line" }
+                            ) { index, line ->
+                                val activeCharStart = if (activeMatch?.itemIndex == index) {
+                                    activeMatch.charStart
+                                } else {
+                                    -1
+                                }
+                                TextLineRow(
+                                    lineNumber = index + 1,
+                                    text = line,
+                                    textStyle = codeTextStyle,
+                                    searchQuery = activeQuery,
+                                    activeMatchCharStart = activeCharStart,
+                                    highlightBg = highlightBg,
+                                    highlightFg = highlightFg,
+                                    activeBg = activeBg,
+                                    activeFg = activeFg
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextLineRow(
+    lineNumber: Int,
+    text: String,
+    textStyle: TextStyle,
+    searchQuery: String,
+    activeMatchCharStart: Int,
+    highlightBg: Color,
+    highlightFg: Color,
+    activeBg: Color,
+    activeFg: Color
+) {
+    val displayText = remember(text, searchQuery, activeMatchCharStart, highlightBg, activeBg) {
+        buildHighlightedText(
+            text = text,
+            query = searchQuery,
+            highlightBackground = highlightBg,
+            highlightForeground = highlightFg,
+            activeBackground = activeBg,
+            activeForeground = activeFg,
+            activeMatchCharStart = activeMatchCharStart
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.dp)
+    ) {
+        DisableSelection {
+            Text(
+                text = lineNumber.toString(),
+                style = textStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 36.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = displayText,
+            style = textStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+private data class TextChunkResult(
+    val lines: List<String>,
+    val hasMore: Boolean
+)
+
+/**
+ * Lazily streams lines from a [BufferedReader] on [Dispatchers.IO] to avoid OOM on large text files.
+ */
+private class StreamingTextSession private constructor(
+    private val reader: BufferedReader
+) {
+    private val mutex = Mutex()
+
+    @Volatile
+    private var isClosed = false
+
+    suspend fun readNextChunk(maxLines: Int): TextChunkResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (isClosed) {
+                return@withLock TextChunkResult(emptyList(), hasMore = false)
+            }
+
+            val chunk = ArrayList<String>(maxLines)
+            var reachedEof = false
+
+            try {
+                while (chunk.size < maxLines) {
+                    val line = reader.readLine()
+                    if (line == null) {
+                        reachedEof = true
+                        break
+                    }
+                    chunk.add(line)
+                }
+            } catch (_: Exception) {
+                reachedEof = true
+            }
+
+            if (reachedEof) {
+                isClosed = true
+                runCatching { reader.close() }
+            }
+
+            TextChunkResult(lines = chunk, hasMore = !reachedEof)
+        }
+    }
+
+    suspend fun close() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (isClosed) return@withLock
+            isClosed = true
+            runCatching { reader.close() }
+        }
+    }
+
+    companion object {
+        suspend fun open(contentResolver: ContentResolver, uri: Uri): StreamingTextSession? =
+            withContext(Dispatchers.IO) {
+                try {
+                    val inputStream = contentResolver.openInputStream(uri) ?: return@withContext null
+                    val bufferedReader = BufferedReader(
+                        InputStreamReader(inputStream, Charsets.UTF_8),
+                        STREAM_BUFFER_BYTES
+                    )
+                    StreamingTextSession(bufferedReader)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+    }
+}

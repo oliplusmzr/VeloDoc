@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VeloDoc</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Search documents…</string>
+    <string name="search_clear_content_description">Clear search</string>
+    <string name="search_icon_content_description">Search</string>
+
+    <!-- Filter chips -->
+    <string name="filter_all">All</string>
+    <string name="filter_pdf">PDF</string>
+    <string name="filter_word">Word</string>
+    <string name="filter_excel">Excel</string>
+    <string name="filter_powerpoint">PowerPoint</string>
+    <string name="filter_text">Text</string>
+
+    <!-- File list & metadata -->
+    <string name="document_count_summary">%1$d documents</string>
+    <string name="file_type_pdf">PDF</string>
+    <string name="file_type_word">Word</string>
+    <string name="file_type_excel">Excel</string>
+    <string name="file_type_powerpoint">PowerPoint</string>
+    <string name="file_type_text">Text</string>
+
+    <!-- Empty state -->
+    <string name="empty_state_title">No documents found</string>
+    <string name="empty_state_subtitle">Try adjusting your search query or category filter.</string>
+    <string name="empty_state_no_files_subtitle">No supported documents were found on this device, or storage permission is needed.</string>
+    <string name="empty_state_reset_action">Clear filters</string>
+
+    <!-- Storage permission banner -->
+    <string name="storage_permission_banner_title">Storage access required</string>
+    <string name="storage_permission_banner_subtitle">Grant file access permission to automatically list all documents on your device.</string>
+    <string name="storage_permission_grant_action">Grant</string>
+
+    <!-- Actions & navigation -->
+    <string name="fab_open_document_content_description">Open document</string>
+    <string name="navigate_back_content_description">Back</string>
+    <string name="error_unable_to_open_file">Unable to open file.</string>
+
+    <!-- PDF Viewer -->
+    <string name="pdf_page_indicator">%1$d / %2$d</string>
+    <string name="pdf_page_content_description">Page %1$d</string>
+    <string name="pdf_error_protected">This PDF is password-protected and cannot be opened.</string>
+    <string name="pdf_error_load_failed">Could not read this PDF file or it may be corrupted.</string>
+    <string name="pdf_empty_document">This PDF contains no pages.</string>
+
+    <!-- Text Viewer -->
+    <string name="text_error_load_failed">Could not read this text file.</string>
+    <string name="text_empty_document">This file is empty.</string>
+
+    <!-- DOCX Viewer -->
+    <string name="docx_error_load_failed">Could not read this DOCX document or it may be corrupted.</string>
+    <string name="docx_empty_document">This document contains no readable text.</string>
+
+    <!-- XLSX Viewer -->
+    <string name="xlsx_error_load_failed">Could not read this XLSX workbook or it may be corrupted.</string>
+    <string name="xlsx_empty_sheet">This sheet contains no data.</string>
+    <string name="xlsx_truncated_notice">Showing the first %1$d rows for optimal performance.</string>
+
+    <!-- PPTX Viewer -->
+    <string name="pptx_slide_indicator">%1$d / %2$d</string>
+    <string name="pptx_error_load_failed">Could not read this PPTX presentation or it may be corrupted.</string>
+    <string name="pptx_empty_presentation">This presentation contains no slides.</string>
+    <string name="pptx_empty_slide">This slide contains no text.</string>
+
+    <!-- Legacy Office Fallback -->
+    <string name="legacy_office_title">Legacy Binary Format Not Supported</string>
+    <string name="legacy_office_subtitle">For maximum speed and low memory usage, only modern OOXML formats (.docx, .xlsx, .pptx) are natively supported. You can open this file in another app.</string>
+    <string name="legacy_office_open_external_action">Open in another app</string>
+    <string name="legacy_office_no_external_app">No installed app found to open this file.</string>
+
+    <!-- Phase 4: Night Mode, In-Document Search, Pinning -->
+    <string name="pdf_night_mode_enable">Enable night mode</string>
+    <string name="pdf_night_mode_disable">Disable night mode</string>
+    <string name="viewer_search_content_description">Search in document</string>
+    <string name="viewer_search_placeholder">Find in document…</string>
+    <string name="viewer_search_match_count">%1$d / %2$d</string>
+    <string name="viewer_search_previous_match">Previous match</string>
+    <string name="viewer_search_next_match">Next match</string>
+    <string name="viewer_search_close">Close search</string>
+    <string name="pin_document_content_description">Pin document</string>
+    <string name="unpin_document_content_description">Unpin document</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_content_description">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme_label">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color_title">Dynamic Color (Material You)</string>
+    <string name="settings_dynamic_color_subtitle">Match your wallpaper color palette</string>
+    <string name="settings_section_storage">Storage</string>
+    <string name="settings_clear_cache_title">Clear Cache</string>
+    <string name="settings_cache_cleared_snackbar">Cache cleared</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_version_format">Version %1$s</string>
+    <string name="settings_privacy_badge">100% Offline • No Internet Permission</string>
+</resources>
