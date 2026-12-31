@@ -18,6 +18,7 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.oli88.officereader.model.DocumentFile
 import com.oli88.officereader.model.DocumentType
+import com.oli88.officereader.util.AppLogger
 import com.oli88.officereader.util.DocumentMimeTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -262,7 +263,8 @@ object PdfCreator {
             contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, decodeOptions)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("PdfCreator", "Failed to decode bitmap for $uri", e)
             null
         }
     }

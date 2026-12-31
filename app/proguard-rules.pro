@@ -13,6 +13,12 @@
 -keep class org.xmlpull.v1.** { *; }
 -dontwarn org.xmlpull.v1.**
 
+# Keep PDFBox Android classes and resources required for lazy text extraction
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn com.tom_roush.fontbox.**
+
 # Strip verbose and debug logs in release builds for minimal overhead
 -assumenosideeffects class android.util.Log {
     public static int v(...);

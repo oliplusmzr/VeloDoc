@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.LruCache
 import android.util.Xml
 import androidx.compose.runtime.Immutable
+import com.oli88.officereader.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -167,6 +168,7 @@ class PptxSession private constructor(
                         )
                     )
                 } catch (e: Exception) {
+                    AppLogger.e("PptxSession", "Failed to open PPTX: $uri", e)
                     runCatching { zipFile?.close() }
                     runCatching { tempFile?.delete() }
                     Result.failure(e)

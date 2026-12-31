@@ -75,6 +75,7 @@ import com.oli88.officereader.ui.viewer.components.RememberReadingPositionEffect
 import com.oli88.officereader.ui.viewer.components.SearchMatch
 import com.oli88.officereader.ui.viewer.components.ViewerSearchBar
 import com.oli88.officereader.ui.viewer.components.buildHighlightedText
+import com.oli88.officereader.util.AppLogger
 import com.oli88.officereader.util.DocumentMimeTypes
 import com.oli88.officereader.util.IoCleanupScope
 import kotlinx.coroutines.Dispatchers
@@ -707,10 +708,11 @@ private suspend fun writeTextToUri(
                 }
             }
             return@withContext true
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            AppLogger.w("TextViewerScreen", "Read-only URI on save: $uri", e)
             return@withContext false
-        } catch (_: Exception) {
-            // Try fallback mode before reporting read-only failure.
+        } catch (e: Exception) {
+            AppLogger.w("TextViewerScreen", "Write attempt ($mode) failed for $uri", e)
         }
     }
     false
@@ -781,7 +783,8 @@ private class StreamingTextSession private constructor(
                         STREAM_BUFFER_BYTES
                     )
                     StreamingTextSession(bufferedReader)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLogger.e("TextViewerScreen", "Failed to open text stream: $uri", e)
                     null
                 }
             }

@@ -7,6 +7,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import com.oli88.officereader.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,7 +93,8 @@ class PdfDocumentSession private constructor(
                         bitmapCache.put(pageIndex, bitmap)
                         bitmap
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLogger.e("PdfDocumentSession", "Failed to render PDF page $pageIndex", e)
                     null
                 }
             }
@@ -149,11 +151,13 @@ class PdfDocumentSession private constructor(
                             defaultAspectRatio = firstPageRatio
                         )
                     )
-                } catch (_: SecurityException) {
+                } catch (e: SecurityException) {
+                    AppLogger.w("PdfDocumentSession", "Password-protected PDF: $uri", e)
                     runCatching { renderer?.close() }
                     runCatching { descriptor?.close() }
                     PdfOpenResult.PasswordProtected
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLogger.e("PdfDocumentSession", "Failed to open PDF: $uri", e)
                     runCatching { renderer?.close() }
                     runCatching { descriptor?.close() }
                     PdfOpenResult.Error

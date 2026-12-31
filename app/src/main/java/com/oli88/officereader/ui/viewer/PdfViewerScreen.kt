@@ -11,32 +11,51 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.TextSnippet
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,8 +80,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -70,10 +92,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oli88.officereader.R
 import com.oli88.officereader.data.UserPreferencesRepository
+import com.oli88.officereader.data.parser.PdfSearchMatch
+import com.oli88.officereader.data.parser.PdfTextExtractor
 import com.oli88.officereader.model.DocumentFile
 import com.oli88.officereader.ui.viewer.components.RememberReadingPositionEffect
+import com.oli88.officereader.ui.viewer.components.ViewerSearchBar
+import com.oli88.officereader.ui.viewer.components.buildHighlightedText
 import com.oli88.officereader.util.IoCleanupScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,6 +108,7 @@ import kotlinx.coroutines.withContext
 private const val MIN_ZOOM = 1f
 private const val MAX_ZOOM = 4f
 private const val DOUBLE_TAP_ZOOM = 2.25f
+private const val PDF_SEARCH_DEBOUNCE_MS = 250L
 
 // GPU-composited inversion matrix: maps white (255) -> OLED black (0) and black (0) -> soft gray (224).
 private val OledNightModeColorFilter: ColorFilter = ColorFilter.colorMatrix(
@@ -105,7 +133,9 @@ fun PdfViewerScreen(
     modifier: Modifier = Modifier
 ) {
     val appContext = LocalContext.current.applicationContext
+    val clipboardManager = LocalClipboardManager.current
     val listState = rememberLazyListState()
+    val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
     val isNightMode by preferencesRepository.isPdfNightModeEnabled.collectAsStateWithLifecycle(
@@ -113,6 +143,19 @@ fun PdfViewerScreen(
     )
 
     var openResult by remember(document.uriString) { mutableStateOf<PdfOpenResult?>(null) }
+
+    // In-PDF search state (lazy PDFBox)
+    var isSearchOpen by remember(document.uriString) { mutableStateOf(false) }
+    var searchQuery by remember(document.uriString) { mutableStateOf("") }
+    var isSearching by remember(document.uriString) { mutableStateOf(false) }
+    var searchMatches by remember(document.uriString) { mutableStateOf<List<PdfSearchMatch>>(emptyList()) }
+    var activeMatchIdx by remember(document.uriString) { mutableIntStateOf(0) }
+
+    // Select Text bottom sheet state (lazy PDFBox)
+    var showTextSheet by remember(document.uriString) { mutableStateOf(false) }
+    var textSheetPageIndex by remember(document.uriString) { mutableIntStateOf(0) }
+    var isExtractingPageText by remember(document.uriString) { mutableStateOf(false) }
+    var extractedPageTextResult by remember(document.uriString) { mutableStateOf<Result<String>?>(null) }
 
     LaunchedEffect(document.uriString) {
         val result = PdfDocumentSession.open(
@@ -148,57 +191,196 @@ fun PdfViewerScreen(
         }
     }
 
+    // Debounced, cancellable in-PDF search on Dispatchers.IO.
+    LaunchedEffect(document.uriString, searchQuery, isSearchOpen) {
+        val trimmed = searchQuery.trim()
+        if (!isSearchOpen || trimmed.isEmpty()) {
+            searchMatches = emptyList()
+            activeMatchIdx = 0
+            isSearching = false
+            return@LaunchedEffect
+        }
+
+        delay(PDF_SEARCH_DEBOUNCE_MS)
+        isSearching = true
+        try {
+            val result = PdfTextExtractor.searchPdf(
+                context = appContext,
+                uri = Uri.parse(document.uriString),
+                query = trimmed
+            )
+            searchMatches = result.getOrDefault(emptyList())
+            activeMatchIdx = 0
+        } finally {
+            isSearching = false
+        }
+    }
+
+    val activeMatch = searchMatches.getOrNull(activeMatchIdx)
+    LaunchedEffect(activeMatch) {
+        if (activeMatch != null) {
+            listState.animateScrollToItem(activeMatch.pageIndex)
+        }
+    }
+
+    if (showTextSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showTextSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            PdfPageTextSheetContent(
+                pageNumber = textSheetPageIndex + 1,
+                isLoading = isExtractingPageText,
+                extractResult = extractedPageTextResult,
+                onCopyAll = { textToCopy ->
+                    clipboardManager.setText(AnnotatedString(textToCopy))
+                    showTextSheet = false
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(
+                            appContext.getString(R.string.pdf_select_text_copied_snackbar)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = if (isNightMode) OledViewportBackground else MaterialTheme.colorScheme.surfaceContainerLowest,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = document.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.navigate_back_content_description)
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = document.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                preferencesRepository.setPdfNightModeEnabled(!isNightMode)
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.navigate_back_content_description)
+                            )
+                        }
+                    },
+                    actions = {
+                        val totalPages = activeSession?.pageCount ?: 0
+                        if (totalPages > 0) {
+                            IconButton(
+                                onClick = {
+                                    val targetPage = listState.firstVisibleItemIndex.coerceIn(0, totalPages - 1)
+                                    textSheetPageIndex = targetPage
+                                    extractedPageTextResult = null
+                                    isExtractingPageText = true
+                                    showTextSheet = true
+                                    coroutineScope.launch {
+                                        extractedPageTextResult = PdfTextExtractor.extractPageText(
+                                            context = appContext,
+                                            uri = Uri.parse(document.uriString),
+                                            pageIndex = targetPage
+                                        )
+                                        isExtractingPageText = false
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.TextSnippet,
+                                    contentDescription = stringResource(R.string.pdf_select_text_content_description)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    if (isSearchOpen) {
+                                        isSearchOpen = false
+                                        searchQuery = ""
+                                    } else {
+                                        isSearchOpen = true
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.viewer_search_content_description)
+                                )
                             }
                         }
-                    ) {
-                        Icon(
-                            imageVector = if (isNightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = stringResource(
-                                if (isNightMode) R.string.pdf_night_mode_disable
-                                else R.string.pdf_night_mode_enable
-                            )
-                        )
-                    }
 
-                    val totalPages = activeSession?.pageCount ?: 0
-                    if (totalPages > 0) {
-                        PdfPageIndicatorPill(
-                            listState = listState,
-                            totalPages = totalPages
+                        IconButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    preferencesRepository.setPdfNightModeEnabled(!isNightMode)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (isNightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = stringResource(
+                                    if (isNightMode) R.string.pdf_night_mode_disable
+                                    else R.string.pdf_night_mode_enable
+                                )
+                            )
+                        }
+
+                        if (totalPages > 0) {
+                            PdfPageIndicatorPill(
+                                listState = listState,
+                                totalPages = totalPages
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+
+                if (isSearchOpen) {
+                    ViewerSearchBar(
+                        query = searchQuery,
+                        onQueryChange = {
+                            searchQuery = it
+                            activeMatchIdx = 0
+                        },
+                        currentMatchIndex = activeMatchIdx,
+                        totalMatches = searchMatches.size,
+                        onPreviousMatch = {
+                            if (searchMatches.isNotEmpty()) {
+                                activeMatchIdx = if (activeMatchIdx == 0) {
+                                    searchMatches.lastIndex
+                                } else {
+                                    activeMatchIdx - 1
+                                }
+                            }
+                        },
+                        onNextMatch = {
+                            if (searchMatches.isNotEmpty()) {
+                                activeMatchIdx = (activeMatchIdx + 1) % searchMatches.size
+                            }
+                        },
+                        onClose = {
+                            isSearchOpen = false
+                            searchQuery = ""
+                        }
+                    )
+
+                    if (isSearching) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else if (activeMatch != null) {
+                        PdfSearchSnippetBanner(
+                            match = activeMatch,
+                            query = searchQuery.trim()
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
+                }
+            }
         }
     ) { innerPadding ->
         Box(
@@ -239,6 +421,145 @@ fun PdfViewerScreen(
                             listState = listState,
                             isNightMode = isNightMode,
                             modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfSearchSnippetBanner(
+    match: PdfSearchMatch,
+    query: String
+) {
+    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
+    val activeBg = MaterialTheme.colorScheme.primary
+    val activeFg = MaterialTheme.colorScheme.onPrimary
+
+    val highlightedSnippet = remember(match, query, highlightBg, activeBg) {
+        buildHighlightedText(
+            text = match.snippet,
+            query = query,
+            highlightBackground = highlightBg,
+            highlightForeground = highlightFg,
+            activeBackground = activeBg,
+            activeForeground = activeFg,
+            activeMatchCharStart = match.matchStartInSnippet
+        )
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.pdf_search_match_page_prefix, match.pageIndex + 1),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = highlightedSnippet,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PdfPageTextSheetContent(
+    pageNumber: Int,
+    isLoading: Boolean,
+    extractResult: Result<String>?,
+    onCopyAll: (String) -> Unit
+) {
+    val extractedText = extractResult?.getOrNull().orEmpty()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.pdf_select_text_sheet_title, pageNumber),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            if (!isLoading && extractedText.isNotEmpty()) {
+                FilledTonalButton(onClick = { onCopyAll(extractedText) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(R.string.pdf_select_text_copy_all))
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 120.dp, max = 420.dp)
+        ) {
+            when {
+                isLoading -> {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
+                extractResult?.isFailure == true -> {
+                    Text(
+                        text = stringResource(R.string.pdf_select_text_error),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+                extractedText.isEmpty() -> {
+                    Text(
+                        text = stringResource(R.string.pdf_select_text_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+                else -> {
+                    SelectionContainer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = extractedText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }

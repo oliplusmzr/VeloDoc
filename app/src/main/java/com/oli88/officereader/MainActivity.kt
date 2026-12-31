@@ -41,6 +41,7 @@ import com.oli88.officereader.ui.viewer.PdfViewerScreen
 import com.oli88.officereader.ui.viewer.PptxViewerScreen
 import com.oli88.officereader.ui.viewer.TextViewerScreen
 import com.oli88.officereader.ui.viewer.XlsxViewerScreen
+import com.oli88.officereader.util.AppLogger
 import com.oli88.officereader.util.DocumentMimeTypes
 import com.oli88.officereader.util.StoragePermissionHelper
 import kotlinx.coroutines.launch
@@ -60,6 +61,10 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        if (BuildConfig.DEBUG) {
+            AppLogger.installCrashHandler(applicationContext)
+        }
 
         fileRepository = FileRepository(applicationContext)
         preferencesRepository = UserPreferencesRepository(applicationContext)

@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.util.Xml
 import androidx.compose.runtime.Immutable
+import com.oli88.officereader.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -64,6 +65,8 @@ object DocxParser {
                         error("Missing word/document.xml entry")
                     }
                 }
+            }.onFailure { e ->
+                AppLogger.e("DocxParser", "Failed to parse DOCX: $uri", e)
             }
         }
 

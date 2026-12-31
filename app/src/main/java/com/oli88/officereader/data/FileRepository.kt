@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.oli88.officereader.model.DocumentFile
 import com.oli88.officereader.model.DocumentType
+import com.oli88.officereader.util.AppLogger
 import com.oli88.officereader.util.DocumentMimeTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,8 +98,10 @@ class FileRepository(context: Context) {
                     )
                 }
             }
-        } catch (_: SecurityException) {
-            // Permission may not be granted yet; return empty list gracefully.
+        } catch (e: SecurityException) {
+            AppLogger.w("FileRepository", "Storage permission missing during MediaStore scan", e)
+        } catch (e: Exception) {
+            AppLogger.e("FileRepository", "Unexpected MediaStore query failure", e)
         }
 
         results

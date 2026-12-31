@@ -138,4 +138,29 @@
     <string name="pptx_previous_slide">Previous slide</string>
     <string name="pptx_next_slide">Next slide</string>
     <string name="pptx_slide_image_content_description">Slide image</string>
+
+    <!-- Phase 6: PDF Text Selection & Search -->
+    <string name="pdf_select_text_content_description">Select Text</string>
+    <string name="pdf_select_text_sheet_title">Page %1$d Text</string>
+    <string name="pdf_select_text_copy_all">Copy All</string>
+    <string name="pdf_select_text_copied_snackbar">Page text copied</string>
+    <string name="pdf_select_text_empty">No selectable text found on this page.</string>
+    <string name="pdf_select_text_error">Could not extract text from this page.</string>
+    <string name="pdf_search_match_page_prefix">Page %1$d:</string>
+
+    <!-- Phase 6: Debug Logs (Debug builds only) -->
+    <string name="settings_section_debug_logs">Developer / Debug Logs</string>
+    <string name="settings_view_logs_title">View Debug Logs</string>
+    <string name="settings_view_logs_subtitle">Inspect captured diagnostic and error logs</string>
+    <string name="settings_export_logs_title">Export Logs</string>
+    <string name="settings_export_logs_subtitle">Save velodoc_debug.log to device storage</string>
+    <string name="settings_clear_logs_title">Clear Logs</string>
+    <string name="settings_clear_logs_subtitle">Delete captured debug log entries</string>
+    <string name="settings_logs_empty">No debug logs recorded yet.</string>
+    <string name="settings_logs_copy_action">Copy</string>
+    <string name="settings_logs_close_action">Close</string>
+    <string name="settings_logs_copied_snackbar">Logs copied to clipboard</string>
+    <string name="settings_logs_exported_snackbar">Logs exported</string>
+    <string name="settings_logs_export_error_snackbar">Could not export logs</string>
+    <string name="settings_logs_cleared_snackbar">Debug logs cleared</string>
 </resources>
