@@ -27,7 +27,7 @@ data class PptxSlide(
 
 /**
  * Random-access OOXML PPTX session backed by [ZipFile] on a scoped cache temp file
- * and [XmlPullParser]. Resolves embedded slide images (`ppt/media/*`) lazily on [Dispatchers.IO]
+ * and [XmlPullParser]. Resolves embedded slide images in `ppt/media/` lazily on [Dispatchers.IO]
  * into a memory-bounded [LruCache] with downsampling to prevent OOM.
  */
 class PptxSession private constructor(
