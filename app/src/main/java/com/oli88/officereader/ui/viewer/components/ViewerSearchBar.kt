@@ -42,6 +42,12 @@ import androidx.compose.ui.unit.dp
 import com.oli88.officereader.R
 import com.oli88.officereader.data.parser.DocxTextRun
 
+// Chrome-style inline search highlight colors shared across all text/office viewers.
+val ChromeHighlightBackground = Color(0xFFFFEB3B)
+val ChromeHighlightForeground = Color.Black
+val ChromeActiveHighlightBackground = Color(0xFFFF9800)
+val ChromeActiveHighlightForeground = Color.Black
+
 @Immutable
 data class SearchMatch(
     val itemIndex: Int,

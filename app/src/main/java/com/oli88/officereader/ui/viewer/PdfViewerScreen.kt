@@ -2,6 +2,7 @@ package com.oli88.officereader.ui.viewer
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -70,7 +71,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -97,7 +100,6 @@ import com.oli88.officereader.data.parser.PdfTextExtractor
 import com.oli88.officereader.model.DocumentFile
 import com.oli88.officereader.ui.viewer.components.RememberReadingPositionEffect
 import com.oli88.officereader.ui.viewer.components.ViewerSearchBar
-import com.oli88.officereader.ui.viewer.components.buildHighlightedText
 import com.oli88.officereader.util.IoCleanupScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -109,6 +111,10 @@ private const val MIN_ZOOM = 1f
 private const val MAX_ZOOM = 4f
 private const val DOUBLE_TAP_ZOOM = 2.25f
 private const val PDF_SEARCH_DEBOUNCE_MS = 250L
+
+// Chrome-style on-page PDF search highlight colors.
+private val PdfStandardHighlightColor = Color(0x80FFEB3B)
+private val PdfActiveHighlightColor = Color(0xA6FF9800)
 
 // GPU-composited inversion matrix: maps white (255) -> OLED black (0) and black (0) -> soft gray (224).
 private val OledNightModeColorFilter: ColorFilter = ColorFilter.colorMatrix(
@@ -151,6 +157,11 @@ fun PdfViewerScreen(
     var searchMatches by remember(document.uriString) { mutableStateOf<List<PdfSearchMatch>>(emptyList()) }
     var activeMatchIdx by remember(document.uriString) { mutableIntStateOf(0) }
 
+    // Group matches by page once whenever searchMatches updates for O(1) per-page lookup.
+    val matchesByPage = remember(searchMatches) {
+        if (searchMatches.isEmpty()) emptyMap() else searchMatches.groupBy { it.pageIndex }
+    }
+
     // Select Text bottom sheet state (lazy PDFBox)
     var showTextSheet by remember(document.uriString) { mutableStateOf(false) }
     var textSheetPageIndex by remember(document.uriString) { mutableIntStateOf(0) }
@@ -191,7 +202,7 @@ fun PdfViewerScreen(
         }
     }
 
-    // Debounced, cancellable in-PDF search on Dispatchers.IO.
+    // Debounced, cancellable in-PDF bounding-box search on Dispatchers.IO.
     LaunchedEffect(document.uriString, searchQuery, isSearchOpen) {
         val trimmed = searchQuery.trim()
         if (!isSearchOpen || trimmed.isEmpty()) {
@@ -373,11 +384,6 @@ fun PdfViewerScreen(
 
                     if (isSearching) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    } else if (activeMatch != null) {
-                        PdfSearchSnippetBanner(
-                            match = activeMatch,
-                            query = searchQuery.trim()
-                        )
                     }
                 }
             }
@@ -420,62 +426,13 @@ fun PdfViewerScreen(
                             session = session,
                             listState = listState,
                             isNightMode = isNightMode,
+                            matchesByPage = matchesByPage,
+                            activeMatchId = activeMatch?.matchId ?: -1,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PdfSearchSnippetBanner(
-    match: PdfSearchMatch,
-    query: String
-) {
-    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
-    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
-    val activeBg = MaterialTheme.colorScheme.primary
-    val activeFg = MaterialTheme.colorScheme.onPrimary
-
-    val highlightedSnippet = remember(match, query, highlightBg, activeBg) {
-        buildHighlightedText(
-            text = match.snippet,
-            query = query,
-            highlightBackground = highlightBg,
-            highlightForeground = highlightFg,
-            activeBackground = activeBg,
-            activeForeground = activeFg,
-            activeMatchCharStart = match.matchStartInSnippet
-        )
-    }
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.pdf_search_match_page_prefix, match.pageIndex + 1),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = highlightedSnippet,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
         }
     }
 }
@@ -573,6 +530,8 @@ private fun ZoomablePdfPageList(
     session: PdfDocumentSession,
     listState: LazyListState,
     isNightMode: Boolean,
+    matchesByPage: Map<Int, List<PdfSearchMatch>>,
+    activeMatchId: Int,
     modifier: Modifier = Modifier
 ) {
     var scale by remember { mutableFloatStateOf(MIN_ZOOM) }
@@ -663,7 +622,9 @@ private fun ZoomablePdfPageList(
                     session = session,
                     pageIndex = pageIndex,
                     targetWidthPx = renderWidthPx,
-                    isNightMode = isNightMode
+                    isNightMode = isNightMode,
+                    pageMatches = matchesByPage[pageIndex].orEmpty(),
+                    activeMatchId = activeMatchId
                 )
             }
         }
@@ -675,7 +636,9 @@ private fun PdfPageItem(
     session: PdfDocumentSession,
     pageIndex: Int,
     targetWidthPx: Int,
-    isNightMode: Boolean
+    isNightMode: Boolean,
+    pageMatches: List<PdfSearchMatch>,
+    activeMatchId: Int
 ) {
     var bitmap by remember(session, pageIndex) {
         mutableStateOf<Bitmap?>(session.getCachedPage(pageIndex))
@@ -704,13 +667,38 @@ private fun PdfPageItem(
     ) {
         val currentBitmap = bitmap
         if (currentBitmap != null) {
-            Image(
-                bitmap = currentBitmap.asImageBitmap(),
-                contentDescription = stringResource(R.string.pdf_page_content_description, pageIndex + 1),
-                contentScale = ContentScale.FillWidth,
-                colorFilter = if (isNightMode) OledNightModeColorFilter else null,
-                modifier = Modifier.fillMaxSize()
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    bitmap = currentBitmap.asImageBitmap(),
+                    contentDescription = stringResource(R.string.pdf_page_content_description, pageIndex + 1),
+                    contentScale = ContentScale.FillWidth,
+                    colorFilter = if (isNightMode) OledNightModeColorFilter else null,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (pageMatches.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        for (match in pageMatches) {
+                            val rect = match.bounds
+                            val left = rect.left * size.width
+                            val top = rect.top * size.height
+                            val width = ((rect.right - rect.left) * size.width).coerceAtLeast(2f)
+                            val height = ((rect.bottom - rect.top) * size.height).coerceAtLeast(2f)
+                            drawRoundRect(
+                                color = if (match.matchId == activeMatchId) {
+                                    PdfActiveHighlightColor
+                                } else {
+                                    PdfStandardHighlightColor
+                                },
+                                topLeft = Offset(left, top),
+                                size = Size(width, height),
+                                cornerRadius = corner
+                            )
+                        }
+                    }
+                }
+            }
         } else {
             Box(
                 modifier = Modifier.fillMaxSize(),

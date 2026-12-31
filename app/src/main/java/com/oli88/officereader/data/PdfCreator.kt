@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -15,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import com.oli88.officereader.model.DocumentFile
 import com.oli88.officereader.model.DocumentType
@@ -27,12 +29,15 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Native multi-page A4 PDF generator backed by [android.graphics.pdf.PdfDocument].
  * All decoding, scaling, and file I/O run strictly on [Dispatchers.IO] using applicationContext.
  */
 object PdfCreator {
+
+    private const val TAG = "PdfCreator"
 
     // A4 at ~150 DPI: crisp reading quality while keeping per-page memory low.
     private const val PAGE_WIDTH = 1240
@@ -65,7 +70,12 @@ object PdfCreator {
     ): Bitmap? {
         val resolver = context.applicationContext.contentResolver
         return withContext(Dispatchers.IO) {
-            decodeDownsampledBitmap(resolver, uri, maxDimensionPx, maxDimensionPx)
+            decodeSoftwareBitmap(
+                contentResolver = resolver,
+                uri = uri,
+                reqWidth = maxDimensionPx,
+                reqHeight = maxDimensionPx
+            )?.bitmap
         }
     }
 
@@ -88,15 +98,19 @@ object PdfCreator {
                 try {
                     var renderedPages = 0
                     for (imageUri in imageUris) {
-                        val bitmap = decodeDownsampledBitmap(
+                        val decoded = decodeSoftwareBitmap(
                             contentResolver = appContext.contentResolver,
                             uri = imageUri,
                             reqWidth = PAGE_WIDTH - PAGE_MARGIN * 2,
                             reqHeight = PAGE_HEIGHT - PAGE_MARGIN * 2
-                        ) ?: continue
+                        )
+                        if (decoded == null) {
+                            AppLogger.w(TAG, "Skipping undecodable image URI: $imageUri")
+                            continue
+                        }
 
+                        val bitmap = decoded.bitmap
                         try {
-                            val rotationDegrees = readExifRotationDegrees(appContext.contentResolver, imageUri)
                             val pageInfo = PdfDocument.PageInfo.Builder(
                                 PAGE_WIDTH,
                                 PAGE_HEIGHT,
@@ -111,7 +125,7 @@ object PdfCreator {
                                 val drawMatrix = buildCenteredFitMatrix(
                                     bitmapWidth = bitmap.width.toFloat(),
                                     bitmapHeight = bitmap.height.toFloat(),
-                                    rotationDegrees = rotationDegrees,
+                                    rotationDegrees = decoded.additionalRotationDegrees,
                                     targetLeft = PAGE_MARGIN.toFloat(),
                                     targetTop = PAGE_MARGIN.toFloat(),
                                     targetWidth = contentWidth,
@@ -135,6 +149,8 @@ object PdfCreator {
                 } finally {
                     pdfDocument.close()
                 }
+            }.onFailure { error ->
+                AppLogger.e(TAG, "Failed to create PDF '$rawFileName'", error)
             }
         }
     }
@@ -145,21 +161,43 @@ object PdfCreator {
         fileName: String
     ): DocumentFile {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveViaMediaStore(appContext, pdfDocument, fileName)
+            // Try Documents/VeloDoc first, fall back to Downloads/VeloDoc on strict scoped-storage devices.
+            runCatching {
+                saveViaMediaStore(
+                    appContext = appContext,
+                    pdfDocument = pdfDocument,
+                    fileName = fileName,
+                    collection = MediaStore.Files.getContentUri("external"),
+                    relativePath = "${Environment.DIRECTORY_DOCUMENTS}/$OUTPUT_SUBDIR"
+                )
+            }.recoverCatching { firstError ->
+                AppLogger.w(
+                    TAG,
+                    "Documents MediaStore insert failed, falling back to Downloads",
+                    firstError
+                )
+                saveViaMediaStore(
+                    appContext = appContext,
+                    pdfDocument = pdfDocument,
+                    fileName = fileName,
+                    collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$OUTPUT_SUBDIR"
+                )
+            }.getOrThrow()
         } else {
             saveViaLegacyDocumentsDir(appContext, pdfDocument, fileName)
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveViaMediaStore(
         appContext: Context,
         pdfDocument: PdfDocument,
-        fileName: String
+        fileName: String,
+        collection: Uri,
+        relativePath: String
     ): DocumentFile {
         val resolver = appContext.contentResolver
-        val collection = MediaStore.Files.getContentUri("external")
-        val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/$OUTPUT_SUBDIR"
-
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(MediaStore.MediaColumns.MIME_TYPE, DocumentMimeTypes.PDF)
@@ -168,10 +206,10 @@ object PdfCreator {
         }
 
         val itemUri = resolver.insert(collection, values)
-            ?: error("Failed to create MediaStore entry for $fileName")
+            ?: error("Failed to create MediaStore entry for $fileName in $relativePath")
 
         try {
-            resolver.openOutputStream(itemUri)?.use { outputStream ->
+            resolver.openOutputStream(itemUri, "w")?.use { outputStream ->
                 pdfDocument.writeTo(outputStream)
                 outputStream.flush()
             } ?: error("Unable to open output stream for $itemUri")
@@ -181,6 +219,7 @@ object PdfCreator {
             }
             resolver.update(itemUri, publishValues, null, null)
         } catch (e: Exception) {
+            AppLogger.e(TAG, "Failed writing PDF bytes to $itemUri", e)
             runCatching { resolver.delete(itemUri, null, null) }
             throw e
         }
@@ -233,18 +272,69 @@ object PdfCreator {
         )
     }
 
-    private fun decodeDownsampledBitmap(
+    private data class DecodedImage(
+        val bitmap: Bitmap,
+        val additionalRotationDegrees: Float
+    )
+
+    private fun decodeSoftwareBitmap(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        reqWidth: Int,
+        reqHeight: Int
+    ): DecodedImage? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val bmp = decodeWithImageDecoder(contentResolver, uri, reqWidth, reqHeight)
+                if (bmp != null) {
+                    // ImageDecoder applies EXIF orientation automatically.
+                    return DecodedImage(bitmap = bmp, additionalRotationDegrees = 0f)
+                }
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "ImageDecoder failed for $uri, falling back to BitmapFactory", e)
+            }
+        }
+
+        val fallback = decodeWithTwoPassBitmapFactory(contentResolver, uri, reqWidth, reqHeight)
+            ?: return null
+        val rotation = readExifRotationDegrees(contentResolver, uri)
+        return DecodedImage(bitmap = fallback, additionalRotationDegrees = rotation)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeWithImageDecoder(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        reqWidth: Int,
+        reqHeight: Int
+    ): Bitmap? {
+        val source = ImageDecoder.createSource(contentResolver, uri)
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val srcW = info.size.width
+            val srcH = info.size.height
+            if (srcW > 0 && srcH > 0 && (srcW > reqWidth || srcH > reqHeight)) {
+                val scale = minOf(reqWidth.toFloat() / srcW, reqHeight.toFloat() / srcH)
+                val targetW = (srcW * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (srcH * scale).roundToInt().coerceAtLeast(1)
+                decoder.setTargetSize(targetW, targetH)
+            }
+        }
+    }
+
+    private fun decodeWithTwoPassBitmapFactory(
         contentResolver: ContentResolver,
         uri: Uri,
         reqWidth: Int,
         reqHeight: Int
     ): Bitmap? {
         return try {
+            // Pass 1: fresh stream for bounds only.
             val boundsOptions = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
             }
-            contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, boundsOptions)
+            contentResolver.openInputStream(uri)?.use { boundsStream ->
+                BitmapFactory.decodeStream(boundsStream, null, boundsOptions)
             } ?: return null
 
             val srcWidth = boundsOptions.outWidth
@@ -256,15 +346,16 @@ object PdfCreator {
                 sampleSize *= 2
             }
 
+            // Pass 2: brand-new fresh stream for actual downsampled software decode.
             val decodeOptions = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOptions)
+            contentResolver.openInputStream(uri)?.use { decodeStream ->
+                BitmapFactory.decodeStream(decodeStream, null, decodeOptions)
             }
         } catch (e: Exception) {
-            AppLogger.e("PdfCreator", "Failed to decode bitmap for $uri", e)
+            AppLogger.e(TAG, "Two-pass BitmapFactory decode failed for $uri", e)
             null
         }
     }
@@ -280,7 +371,8 @@ object PdfCreator {
                     else -> 0f
                 }
             } ?: 0f
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Failed to read EXIF orientation for $uri", e)
             0f
         }
     }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -376,9 +377,12 @@ private fun SelectedPhotoRow(
 ) {
     val appContext = LocalContext.current.applicationContext
     var thumbnail by remember(item.uri) { mutableStateOf<Bitmap?>(null) }
+    var isLoadingThumbnail by remember(item.uri) { mutableStateOf(true) }
 
     LaunchedEffect(item.uri) {
+        isLoadingThumbnail = true
         thumbnail = PdfCreator.loadDownsampledThumbnail(appContext, item.uri)
+        isLoadingThumbnail = false
     }
 
     ElevatedCard(
@@ -402,18 +406,29 @@ private fun SelectedPhotoRow(
                 contentAlignment = Alignment.Center
             ) {
                 val bmp = thumbnail
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
+                when {
+                    bmp != null -> {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    isLoadingThumbnail -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                    else -> {
+                        Icon(
+                            imageVector = Icons.Rounded.BrokenImage,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
 

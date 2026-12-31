@@ -8,6 +8,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -16,14 +17,22 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 @Immutable
+data class NormalizedHighlightRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float
+)
+
+@Immutable
 data class PdfSearchMatch(
+    val matchId: Int,
     val pageIndex: Int,
-    val snippet: String,
-    val matchStartInSnippet: Int
+    val bounds: NormalizedHighlightRect
 )
 
 /**
- * Lazy, memory-safe PDF text extraction and search powered by pdfbox-android.
+ * Lazy, memory-safe PDF text extraction and bounding-box search powered by pdfbox-android.
  * Initializes [PDFBoxResourceLoader] strictly on first use on [Dispatchers.IO]
  * so app cold-start remains unaffected.
  */
@@ -31,7 +40,6 @@ object PdfTextExtractor {
 
     private const val TAG = "PdfTextExtractor"
     private const val MAX_SEARCH_MATCHES = 500
-    private const val SNIPPET_RADIUS_CHARS = 42
 
     private val initLock = Any()
 
@@ -111,43 +119,31 @@ object PdfTextExtractor {
 
                 val totalPages = document.numberOfPages
                 val matches = ArrayList<PdfSearchMatch>(32)
-                val stripper = PDFTextStripper().apply {
-                    sortByPosition = true
-                }
-                val queryLen = trimmed.length
 
                 for (pageOneBased in 1..totalPages) {
                     currentCoroutineContext().ensureActive()
-                    stripper.startPage = pageOneBased
-                    stripper.endPage = pageOneBased
+                    val pdPage = document.getPage(pageOneBased - 1)
+                    val cropBox = pdPage.cropBox
+                    val fallbackPageWidth = cropBox.width.coerceAtLeast(1f)
+                    val fallbackPageHeight = cropBox.height.coerceAtLeast(1f)
 
-                    val pageText = stripper.getText(document)
-                    if (pageText.isBlank()) continue
+                    val collector = BoundingBoxSearchStripper(
+                        query = trimmed,
+                        pageIndex = pageOneBased - 1,
+                        fallbackPageWidth = fallbackPageWidth,
+                        fallbackPageHeight = fallbackPageHeight,
+                        matches = matches,
+                        maxMatches = MAX_SEARCH_MATCHES
+                    ).apply {
+                        sortByPosition = true
+                        startPage = pageOneBased
+                        endPage = pageOneBased
+                    }
 
-                    val normalized = normalizeWhitespace(pageText)
-                    var searchFrom = 0
-                    while (searchFrom <= normalized.length - queryLen) {
-                        val found = normalized.indexOf(trimmed, startIndex = searchFrom, ignoreCase = true)
-                        if (found < 0) break
+                    collector.getText(document)
 
-                        val snippetStart = (found - SNIPPET_RADIUS_CHARS).coerceAtLeast(0)
-                        val snippetEnd = (found + queryLen + SNIPPET_RADIUS_CHARS).coerceAtMost(normalized.length)
-                        val prefix = if (snippetStart > 0) "…" else ""
-                        val suffix = if (snippetEnd < normalized.length) "…" else ""
-                        val snippet = prefix + normalized.substring(snippetStart, snippetEnd) + suffix
-                        val matchOffset = (found - snippetStart) + prefix.length
-
-                        matches.add(
-                            PdfSearchMatch(
-                                pageIndex = pageOneBased - 1,
-                                snippet = snippet,
-                                matchStartInSnippet = matchOffset
-                            )
-                        )
-                        if (matches.size >= MAX_SEARCH_MATCHES) {
-                            return@withContext Result.success(matches)
-                        }
-                        searchFrom = found + queryLen
+                    if (matches.size >= MAX_SEARCH_MATCHES) {
+                        break
                     }
                 }
 
@@ -168,20 +164,81 @@ object PdfTextExtractor {
         }
     }
 
-    private fun normalizeWhitespace(raw: String): String {
-        val sb = StringBuilder(raw.length)
-        var lastWasSpace = false
-        for (ch in raw) {
-            if (ch.isWhitespace()) {
-                if (!lastWasSpace && sb.isNotEmpty()) {
-                    sb.append(' ')
-                    lastWasSpace = true
+    private class BoundingBoxSearchStripper(
+        private val query: String,
+        private val pageIndex: Int,
+        private val fallbackPageWidth: Float,
+        private val fallbackPageHeight: Float,
+        private val matches: MutableList<PdfSearchMatch>,
+        private val maxMatches: Int
+    ) : PDFTextStripper() {
+
+        override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
+            if (matches.size >= maxMatches || textPositions.isEmpty()) return
+
+            val lineBuilder = StringBuilder(textPositions.size)
+            val charPositions = ArrayList<TextPosition>(textPositions.size)
+            for (tp in textPositions) {
+                val unicode = tp.unicode
+                if (unicode.isNullOrEmpty()) continue
+                for (ch in unicode) {
+                    lineBuilder.append(ch)
+                    charPositions.add(tp)
                 }
-            } else {
-                sb.append(ch)
-                lastWasSpace = false
+            }
+
+            if (lineBuilder.length < query.length) return
+            val lineText = lineBuilder.toString()
+            val queryLen = query.length
+
+            var searchIndex = 0
+            while (searchIndex <= lineText.length - queryLen && matches.size < maxMatches) {
+                val found = lineText.indexOf(query, startIndex = searchIndex, ignoreCase = true)
+                if (found < 0) break
+
+                val end = found + queryLen
+                var minLeft = Float.MAX_VALUE
+                var minTop = Float.MAX_VALUE
+                var maxRight = Float.MIN_VALUE
+                var maxBottom = Float.MIN_VALUE
+                var pageW = fallbackPageWidth
+                var pageH = fallbackPageHeight
+
+                for (i in found until end) {
+                    val tp = charPositions[i]
+                    if (tp.pageWidth > 0f) pageW = tp.pageWidth
+                    if (tp.pageHeight > 0f) pageH = tp.pageHeight
+
+                    val glyphHeight = tp.heightDir.coerceAtLeast(6f)
+                    val left = tp.xDirAdj
+                    val right = tp.xDirAdj + tp.widthDirAdj
+                    val top = tp.yDirAdj - (glyphHeight * 1.15f)
+                    val bottom = tp.yDirAdj + (glyphHeight * 0.30f)
+
+                    if (left < minLeft) minLeft = left
+                    if (right > maxRight) maxRight = right
+                    if (top < minTop) minTop = top
+                    if (bottom > maxBottom) maxBottom = bottom
+                }
+
+                if (maxRight > minLeft && maxBottom > minTop) {
+                    val rect = NormalizedHighlightRect(
+                        left = (minLeft / pageW).coerceIn(0f, 1f),
+                        top = (minTop / pageH).coerceIn(0f, 1f),
+                        right = (maxRight / pageW).coerceIn(0f, 1f),
+                        bottom = (maxBottom / pageH).coerceIn(0f, 1f)
+                    )
+                    matches.add(
+                        PdfSearchMatch(
+                            matchId = matches.size,
+                            pageIndex = pageIndex,
+                            bounds = rect
+                        )
+                    )
+                }
+
+                searchIndex = end
             }
         }
-        return sb.toString().trimEnd()
     }
 }

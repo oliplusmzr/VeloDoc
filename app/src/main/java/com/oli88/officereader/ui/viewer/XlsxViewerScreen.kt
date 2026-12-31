@@ -61,6 +61,10 @@ import com.oli88.officereader.data.parser.XlsxRow
 import com.oli88.officereader.data.parser.XlsxSession
 import com.oli88.officereader.data.parser.XlsxSheetData
 import com.oli88.officereader.model.DocumentFile
+import com.oli88.officereader.ui.viewer.components.ChromeActiveHighlightBackground
+import com.oli88.officereader.ui.viewer.components.ChromeActiveHighlightForeground
+import com.oli88.officereader.ui.viewer.components.ChromeHighlightBackground
+import com.oli88.officereader.ui.viewer.components.ChromeHighlightForeground
 import com.oli88.officereader.ui.viewer.components.RememberReadingPositionEffect
 import com.oli88.officereader.ui.viewer.components.SearchMatch
 import com.oli88.officereader.ui.viewer.components.ViewerSearchBar
@@ -400,10 +404,10 @@ private fun SpreadsheetGrid(
         List(sheetData.columnCount) { XlsxSession.columnIndexToLetter(it) }
     }
 
-    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
-    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
-    val activeBg = MaterialTheme.colorScheme.primary
-    val activeFg = MaterialTheme.colorScheme.onPrimary
+    val highlightBg = ChromeHighlightBackground
+    val highlightFg = ChromeHighlightForeground
+    val activeBg = ChromeActiveHighlightBackground
+    val activeFg = ChromeActiveHighlightForeground
 
     Column(modifier = modifier.fillMaxSize()) {
         SpreadsheetHeaderRow(

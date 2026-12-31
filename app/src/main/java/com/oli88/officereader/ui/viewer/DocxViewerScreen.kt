@@ -60,6 +60,10 @@ import com.oli88.officereader.data.UserPreferencesRepository
 import com.oli88.officereader.data.parser.DocxBlock
 import com.oli88.officereader.data.parser.DocxParser
 import com.oli88.officereader.model.DocumentFile
+import com.oli88.officereader.ui.viewer.components.ChromeActiveHighlightBackground
+import com.oli88.officereader.ui.viewer.components.ChromeActiveHighlightForeground
+import com.oli88.officereader.ui.viewer.components.ChromeHighlightBackground
+import com.oli88.officereader.ui.viewer.components.ChromeHighlightForeground
 import com.oli88.officereader.ui.viewer.components.RememberReadingPositionEffect
 import com.oli88.officereader.ui.viewer.components.SearchMatch
 import com.oli88.officereader.ui.viewer.components.ViewerSearchBar
@@ -164,10 +168,10 @@ fun DocxViewerScreen(
         }
     }
 
-    val highlightBg = MaterialTheme.colorScheme.tertiaryContainer
-    val highlightFg = MaterialTheme.colorScheme.onTertiaryContainer
-    val activeBg = MaterialTheme.colorScheme.primary
-    val activeFg = MaterialTheme.colorScheme.onPrimary
+    val highlightBg = ChromeHighlightBackground
+    val highlightFg = ChromeHighlightForeground
+    val activeBg = ChromeActiveHighlightBackground
+    val activeFg = ChromeActiveHighlightForeground
 
     Scaffold(
         modifier = modifier.fillMaxSize(),

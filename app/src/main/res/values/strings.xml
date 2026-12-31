@@ -146,7 +146,6 @@
     <string name="pdf_select_text_copied_snackbar">Sayfa metni kopyalandı</string>
     <string name="pdf_select_text_empty">Bu sayfada seçilebilir metin bulunamadı.</string>
     <string name="pdf_select_text_error">Bu sayfanın metni çıkarılamadı.</string>
-    <string name="pdf_search_match_page_prefix">Sayfa %1$d:</string>
 
     <!-- Phase 6: Debug Logs (Debug builds only) -->
     <string name="settings_section_debug_logs">Geliştirici / Hata Günlüğü</string>

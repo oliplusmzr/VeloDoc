@@ -146,7 +146,6 @@
     <string name="pdf_select_text_copied_snackbar">Page text copied</string>
     <string name="pdf_select_text_empty">No selectable text found on this page.</string>
     <string name="pdf_select_text_error">Could not extract text from this page.</string>
-    <string name="pdf_search_match_page_prefix">Page %1$d:</string>
 
     <!-- Phase 6: Debug Logs (Debug builds only) -->
     <string name="settings_section_debug_logs">Developer / Debug Logs</string>
