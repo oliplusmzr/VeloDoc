@@ -30,6 +30,7 @@ import com.oli88.officereader.data.UserPreferencesRepository
 import com.oli88.officereader.model.DocumentFile
 import com.oli88.officereader.model.DocumentType
 import com.oli88.officereader.model.ThemeMode
+import com.oli88.officereader.ui.creator.PhotoToPdfScreen
 import com.oli88.officereader.ui.home.HomeScreen
 import com.oli88.officereader.ui.home.HomeViewModel
 import com.oli88.officereader.ui.settings.SettingsScreen
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private var pendingExternalUri by mutableStateOf<Uri?>(null)
     private var activeDocument by mutableStateOf<DocumentFile?>(null)
     private var showSettings by mutableStateOf(false)
+    private var showPhotoToPdf by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -120,6 +122,7 @@ class MainActivity : ComponentActivity() {
                         coroutineScope.launch {
                             try {
                                 showSettings = false
+                                showPhotoToPdf = false
                                 activeDocument = fileRepository.resolveDocumentFromUri(selectedUri)
                             } catch (_: Exception) {
                                 snackbarHostState.showSnackbar(
@@ -135,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     if (externalUri != null) {
                         try {
                             showSettings = false
+                            showPhotoToPdf = false
                             activeDocument = fileRepository.resolveDocumentFromUri(externalUri)
                         } catch (_: Exception) {
                             snackbarHostState.showSnackbar(
@@ -147,11 +151,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val openedDocument = activeDocument
-                BackHandler(enabled = openedDocument != null || showSettings) {
-                    if (openedDocument != null) {
-                        activeDocument = null
-                    } else if (showSettings) {
-                        showSettings = false
+                BackHandler(enabled = openedDocument != null || showSettings || showPhotoToPdf) {
+                    when {
+                        openedDocument != null -> activeDocument = null
+                        showPhotoToPdf -> showPhotoToPdf = false
+                        showSettings -> showSettings = false
                     }
                 }
 
@@ -209,6 +213,16 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    showPhotoToPdf -> {
+                        PhotoToPdfScreen(
+                            onNavigateBack = { showPhotoToPdf = false },
+                            onPdfCreatedAndOpen = { createdPdf ->
+                                showPhotoToPdf = false
+                                activeDocument = createdPdf
+                            },
+                            onRefreshLibrary = { homeViewModel.refresh(isPullToRefresh = false) }
+                        )
+                    }
                     showSettings -> {
                         SettingsScreen(
                             themeMode = themeMode,
@@ -250,6 +264,7 @@ class MainActivity : ComponentActivity() {
                             onOpenDocumentPicker = {
                                 documentPickerLauncher.launch(DocumentMimeTypes.SUPPORTED_PICKER_MIME_TYPES)
                             },
+                            onOpenPhotoToPdf = { showPhotoToPdf = true },
                             onOpenSettings = { showSettings = true }
                         )
                     }

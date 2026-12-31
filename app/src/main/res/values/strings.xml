@@ -99,4 +99,43 @@
     <string name="settings_section_about">Hakkında</string>
     <string name="settings_version_format">Sürüm %1$s</string>
     <string name="settings_privacy_badge">Tamamen Çevrimdışı • İnternet İzni Yok</string>
+
+    <!-- Phase 5: Photo to PDF Creator -->
+    <string name="photo_to_pdf_title">Fotoğraftan PDF</string>
+    <string name="photo_to_pdf_fab_content_description">Fotoğraftan PDF oluştur</string>
+    <string name="photo_to_pdf_filename_label">Dosya adı</string>
+    <string name="photo_to_pdf_pick_gallery">Galeriden Seç</string>
+    <string name="photo_to_pdf_capture_camera">Kamera</string>
+    <string name="photo_to_pdf_create_action">PDF Oluştur</string>
+    <string name="photo_to_pdf_creating">PDF oluşturuluyor…</string>
+    <string name="photo_to_pdf_empty_title">Henüz fotoğraf seçilmedi</string>
+    <string name="photo_to_pdf_empty_subtitle">Çok sayfalı PDF oluşturmak için galeriden fotoğraf seçin veya kamera ile çekin.</string>
+    <string name="photo_to_pdf_page_label">Sayfa %1$d</string>
+    <string name="photo_to_pdf_move_up">Yukarı taşı</string>
+    <string name="photo_to_pdf_move_down">Aşağı taşı</string>
+    <string name="photo_to_pdf_remove_image">Fotoğrafı kaldır</string>
+    <string name="photo_to_pdf_created_snackbar">PDF kaydedildi: %1$s</string>
+    <string name="photo_to_pdf_open_action">Aç</string>
+    <string name="photo_to_pdf_error_create">PDF oluşturulamadı.</string>
+    <string name="photo_to_pdf_error_camera">Kamera açılamadı.</string>
+
+    <!-- Phase 5: Text Editor -->
+    <string name="text_edit_content_description">Düzenle</string>
+    <string name="text_read_mode_content_description">Okuma modu</string>
+    <string name="text_save_content_description">Kaydet</string>
+    <string name="text_saved_snackbar">Değişiklikler kaydedildi</string>
+    <string name="text_saved_as_snackbar">Yeni kopya olarak kaydedildi</string>
+    <string name="text_save_error_snackbar">Dosya kaydedilemedi</string>
+    <string name="text_file_too_large_for_edit">2 MB\'den büyük dosyalar düzenlenemez.</string>
+    <string name="text_discard_dialog_title">Kaydetmeden çıkılsın mı?</string>
+    <string name="text_discard_dialog_message">Kaydedilmemiş değişiklikleriniz kaybolacak.</string>
+    <string name="text_discard_dialog_cancel">Vazgeç</string>
+    <string name="text_discard_dialog_confirm">Çık</string>
+
+    <!-- Phase 5: PPTX Presentation Mode -->
+    <string name="pptx_presentation_mode_enter">Sunum Modu</string>
+    <string name="pptx_presentation_mode_exit">Sunum modundan çık</string>
+    <string name="pptx_previous_slide">Önceki slayt</string>
+    <string name="pptx_next_slide">Sonraki slayt</string>
+    <string name="pptx_slide_image_content_description">Slayt görseli</string>
 </resources>

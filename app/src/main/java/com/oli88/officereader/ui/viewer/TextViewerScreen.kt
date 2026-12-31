@@ -2,6 +2,9 @@ package com.oli88.officereader.ui.viewer
 
 import android.content.ContentResolver
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -17,18 +21,28 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -40,10 +54,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -59,6 +75,7 @@ import com.oli88.officereader.ui.viewer.components.RememberReadingPositionEffect
 import com.oli88.officereader.ui.viewer.components.SearchMatch
 import com.oli88.officereader.ui.viewer.components.ViewerSearchBar
 import com.oli88.officereader.ui.viewer.components.buildHighlightedText
+import com.oli88.officereader.util.DocumentMimeTypes
 import com.oli88.officereader.util.IoCleanupScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -69,11 +86,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 
 private const val INITIAL_CHUNK_LINES = 400
 private const val NEXT_CHUNK_LINES = 400
 private const val PREFETCH_THRESHOLD_LINES = 80
 private const val STREAM_BUFFER_BYTES = 16 * 1024
+private const val MAX_EDITABLE_BYTES = 2L * 1024L * 1024L
+private const val MAX_EDITABLE_CHARS = 2_000_000
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +105,8 @@ fun TextViewerScreen(
 ) {
     val appContext = LocalContext.current.applicationContext
     val listState = rememberLazyListState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     val lines = remember(document.uriString) { mutableStateListOf<String>() }
     var readerSession by remember(document.uriString) { mutableStateOf<StreamingTextSession?>(null) }
@@ -93,10 +115,67 @@ fun TextViewerScreen(
     var hasMoreLines by remember(document.uriString) { mutableStateOf(false) }
     var loadError by remember(document.uriString) { mutableStateOf(false) }
 
+    // Search state (read-only mode)
     var isSearchOpen by remember(document.uriString) { mutableStateOf(false) }
     var searchQuery by remember(document.uriString) { mutableStateOf("") }
     var searchMatches by remember(document.uriString) { mutableStateOf<List<SearchMatch>>(emptyList()) }
     var activeMatchIdx by remember(document.uriString) { mutableIntStateOf(0) }
+
+    // Editor state
+    var isEditMode by remember(document.uriString) { mutableStateOf(false) }
+    var isLoadingEditor by remember(document.uriString) { mutableStateOf(false) }
+    var isSaving by remember(document.uriString) { mutableStateOf(false) }
+    var originalText by remember(document.uriString) { mutableStateOf("") }
+    var editableText by remember(document.uriString) { mutableStateOf("") }
+    var showDiscardDialog by remember(document.uriString) { mutableStateOf(false) }
+    var pendingExitAfterDiscard by remember(document.uriString) { mutableStateOf(false) }
+
+    val isDirty by remember {
+        derivedStateOf { isEditMode && editableText != originalText }
+    }
+
+    val saveAsMimeType = remember(document.mimeType) {
+        document.mimeType.ifBlank { DocumentMimeTypes.TEXT_PLAIN }
+    }
+
+    val saveAsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(saveAsMimeType)
+    ) { targetUri ->
+        if (targetUri != null) {
+            val contentToSave = editableText
+            isSaving = true
+            coroutineScope.launch {
+                val saved = writeTextToUri(appContext.contentResolver, targetUri, contentToSave)
+                isSaving = false
+                if (saved) {
+                    originalText = contentToSave
+                    lines.clear()
+                    lines.addAll(contentToSave.split('\n'))
+                    hasMoreLines = false
+                    snackbarHostState.showSnackbar(
+                        appContext.getString(R.string.text_saved_as_snackbar)
+                    )
+                } else {
+                    snackbarHostState.showSnackbar(
+                        appContext.getString(R.string.text_save_error_snackbar)
+                    )
+                }
+            }
+        }
+    }
+
+    fun handleBackAction() {
+        if (isDirty) {
+            pendingExitAfterDiscard = true
+            showDiscardDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    BackHandler(enabled = isDirty) {
+        handleBackAction()
+    }
 
     LaunchedEffect(document.uriString) {
         isInitialLoading = true
@@ -138,7 +217,7 @@ fun TextViewerScreen(
         documentKey = document.uriString,
         listState = listState,
         itemCount = lines.size,
-        isContentReady = !isInitialLoading && !loadError && lines.isNotEmpty(),
+        isContentReady = !isInitialLoading && !loadError && !isEditMode && lines.isNotEmpty(),
         preferencesRepository = preferencesRepository
     )
 
@@ -155,7 +234,7 @@ fun TextViewerScreen(
 
     val shouldLoadMore by remember {
         derivedStateOf {
-            if (!hasMoreLines || isLoadingChunk || lines.isEmpty()) {
+            if (isEditMode || !hasMoreLines || isLoadingChunk || lines.isEmpty()) {
                 false
             } else {
                 val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -181,9 +260,9 @@ fun TextViewerScreen(
     }
 
     // Run case-insensitive search asynchronously on Dispatchers.Default.
-    LaunchedEffect(searchQuery, lines.size) {
+    LaunchedEffect(searchQuery, lines.size, isEditMode) {
         val trimmed = searchQuery.trim()
-        if (trimmed.isEmpty()) {
+        if (isEditMode || trimmed.isEmpty()) {
             searchMatches = emptyList()
             activeMatchIdx = 0
         } else {
@@ -214,7 +293,7 @@ fun TextViewerScreen(
 
     val activeMatch = searchMatches.getOrNull(activeMatchIdx)
     LaunchedEffect(activeMatch) {
-        if (activeMatch != null) {
+        if (activeMatch != null && !isEditMode) {
             listState.animateScrollToItem(activeMatch.itemIndex)
         }
     }
@@ -232,10 +311,44 @@ fun TextViewerScreen(
     val activeBg = MaterialTheme.colorScheme.primary
     val activeFg = MaterialTheme.colorScheme.onPrimary
 
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text(text = stringResource(R.string.text_discard_dialog_title)) },
+            text = { Text(text = stringResource(R.string.text_discard_dialog_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardDialog = false
+                        editableText = originalText
+                        isEditMode = false
+                        if (pendingExitAfterDiscard) {
+                            pendingExitAfterDiscard = false
+                            onNavigateBack()
+                        }
+                    }
+                ) {
+                    Text(text = stringResource(R.string.text_discard_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardDialog = false
+                        pendingExitAfterDiscard = false
+                    }
+                ) {
+                    Text(text = stringResource(R.string.text_discard_dialog_cancel))
+                }
+            }
+        )
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             Column {
                 TopAppBar(
@@ -248,7 +361,7 @@ fun TextViewerScreen(
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = ::handleBackAction) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.navigate_back_content_description)
@@ -256,20 +369,122 @@ fun TextViewerScreen(
                         }
                     },
                     actions = {
-                        IconButton(
-                            onClick = {
-                                if (isSearchOpen) {
+                        if (!isEditMode) {
+                            IconButton(
+                                onClick = {
+                                    if (isSearchOpen) {
+                                        isSearchOpen = false
+                                        searchQuery = ""
+                                    } else {
+                                        isSearchOpen = true
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.viewer_search_content_description)
+                                )
+                            }
+
+                            IconButton(
+                                enabled = !isInitialLoading && !loadError && !isLoadingEditor,
+                                onClick = {
+                                    if (document.sizeBytes > MAX_EDITABLE_BYTES) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                appContext.getString(R.string.text_file_too_large_for_edit)
+                                            )
+                                        }
+                                        return@IconButton
+                                    }
+                                    isLoadingEditor = true
                                     isSearchOpen = false
                                     searchQuery = ""
-                                } else {
-                                    isSearchOpen = true
+                                    coroutineScope.launch {
+                                        val loaded = loadFullEditableText(
+                                            contentResolver = appContext.contentResolver,
+                                            uri = Uri.parse(document.uriString)
+                                        )
+                                        isLoadingEditor = false
+                                        when (loaded) {
+                                            EditableLoadResult.TooLarge -> {
+                                                snackbarHostState.showSnackbar(
+                                                    appContext.getString(R.string.text_file_too_large_for_edit)
+                                                )
+                                            }
+                                            EditableLoadResult.Error -> {
+                                                snackbarHostState.showSnackbar(
+                                                    appContext.getString(R.string.text_error_load_failed)
+                                                )
+                                            }
+                                            is EditableLoadResult.Success -> {
+                                                originalText = loaded.content
+                                                editableText = loaded.content
+                                                isEditMode = true
+                                            }
+                                        }
+                                    }
                                 }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = stringResource(R.string.text_edit_content_description)
+                                )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.viewer_search_content_description)
-                            )
+                        } else {
+                            IconButton(
+                                enabled = !isSaving,
+                                onClick = {
+                                    val contentToSave = editableText
+                                    isSaving = true
+                                    coroutineScope.launch {
+                                        val savedInPlace = writeTextToUri(
+                                            contentResolver = appContext.contentResolver,
+                                            uri = Uri.parse(document.uriString),
+                                            content = contentToSave
+                                        )
+                                        isSaving = false
+                                        if (savedInPlace) {
+                                            originalText = contentToSave
+                                            lines.clear()
+                                            lines.addAll(contentToSave.split('\n'))
+                                            hasMoreLines = false
+                                            snackbarHostState.showSnackbar(
+                                                appContext.getString(R.string.text_saved_snackbar)
+                                            )
+                                        } else {
+                                            // Read-only URI fallback: prompt user to Save As.
+                                            saveAsLauncher.launch(document.name)
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Save,
+                                    contentDescription = stringResource(R.string.text_save_content_description),
+                                    tint = if (isDirty) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    if (isDirty) {
+                                        pendingExitAfterDiscard = false
+                                        showDiscardDialog = true
+                                    } else {
+                                        isEditMode = false
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Visibility,
+                                    contentDescription = stringResource(R.string.text_read_mode_content_description)
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -277,7 +492,7 @@ fun TextViewerScreen(
                     )
                 )
 
-                if (isSearchOpen) {
+                if (isSearchOpen && !isEditMode) {
                     ViewerSearchBar(
                         query = searchQuery,
                         onQueryChange = {
@@ -313,9 +528,10 @@ fun TextViewerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
         ) {
             when {
-                isInitialLoading -> {
+                isInitialLoading || isLoadingEditor -> {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 }
                 loadError -> {
@@ -327,6 +543,22 @@ fun TextViewerScreen(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp)
+                    )
+                }
+                isEditMode -> {
+                    val editorScrollState = rememberScrollState()
+                    val editorTextStyle = codeTextStyle.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    BasicTextField(
+                        value = editableText,
+                        onValueChange = { editableText = it },
+                        textStyle = editorTextStyle,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(editorScrollState)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                 }
                 lines.isEmpty() -> {
@@ -425,6 +657,63 @@ private fun TextLineRow(
             modifier = Modifier.weight(1f)
         )
     }
+}
+
+private sealed interface EditableLoadResult {
+    data class Success(val content: String) : EditableLoadResult
+    data object TooLarge : EditableLoadResult
+    data object Error : EditableLoadResult
+}
+
+private suspend fun loadFullEditableText(
+    contentResolver: ContentResolver,
+    uri: Uri
+): EditableLoadResult = withContext(Dispatchers.IO) {
+    try {
+        val stream = contentResolver.openInputStream(uri) ?: return@withContext EditableLoadResult.Error
+        stream.use { input ->
+            BufferedReader(InputStreamReader(input, Charsets.UTF_8), STREAM_BUFFER_BYTES).use { reader ->
+                val builder = StringBuilder()
+                val buffer = CharArray(8192)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count <= 0) break
+                    if (builder.length + count > MAX_EDITABLE_CHARS) {
+                        return@withContext EditableLoadResult.TooLarge
+                    }
+                    builder.append(buffer, 0, count)
+                }
+                EditableLoadResult.Success(builder.toString())
+            }
+        }
+    } catch (_: Exception) {
+        EditableLoadResult.Error
+    }
+}
+
+private suspend fun writeTextToUri(
+    contentResolver: ContentResolver,
+    uri: Uri,
+    content: String
+): Boolean = withContext(Dispatchers.IO) {
+    val modes = arrayOf("wt", "rwt")
+    for (mode in modes) {
+        try {
+            val stream = contentResolver.openOutputStream(uri, mode) ?: continue
+            stream.use { out ->
+                OutputStreamWriter(out, Charsets.UTF_8).use { writer ->
+                    writer.write(content)
+                    writer.flush()
+                }
+            }
+            return@withContext true
+        } catch (_: SecurityException) {
+            return@withContext false
+        } catch (_: Exception) {
+            // Try fallback mode before reporting read-only failure.
+        }
+    }
+    false
 }
 
 private data class TextChunkResult(

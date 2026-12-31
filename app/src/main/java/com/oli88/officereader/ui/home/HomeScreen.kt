@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -24,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -59,6 +61,7 @@ fun HomeScreen(
     onDocumentClick: (DocumentFile) -> Unit,
     onTogglePin: (DocumentFile) -> Unit,
     onOpenDocumentPicker: () -> Unit,
+    onOpenPhotoToPdf: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -68,15 +71,31 @@ fun HomeScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onOpenDocumentPicker,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = stringResource(R.string.fab_open_document_content_description)
-                )
+                SmallFloatingActionButton(
+                    onClick = onOpenPhotoToPdf,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                        contentDescription = stringResource(R.string.photo_to_pdf_fab_content_description)
+                    )
+                }
+
+                FloatingActionButton(
+                    onClick = onOpenDocumentPicker,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = stringResource(R.string.fab_open_document_content_description)
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -156,7 +175,7 @@ fun HomeScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp)
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 140.dp)
                     ) {
                         itemsIndexed(
                             items = uiState.documents,
@@ -225,6 +244,7 @@ private fun HomeScreenPreview() {
             onDocumentClick = {},
             onTogglePin = {},
             onOpenDocumentPicker = {},
+            onOpenPhotoToPdf = {},
             onOpenSettings = {}
         )
     }

@@ -99,4 +99,43 @@
     <string name="settings_section_about">About</string>
     <string name="settings_version_format">Version %1$s</string>
     <string name="settings_privacy_badge">100% Offline • No Internet Permission</string>
+
+    <!-- Phase 5: Photo to PDF Creator -->
+    <string name="photo_to_pdf_title">Photo to PDF</string>
+    <string name="photo_to_pdf_fab_content_description">Create PDF from photos</string>
+    <string name="photo_to_pdf_filename_label">File name</string>
+    <string name="photo_to_pdf_pick_gallery">Pick from Gallery</string>
+    <string name="photo_to_pdf_capture_camera">Camera</string>
+    <string name="photo_to_pdf_create_action">Create PDF</string>
+    <string name="photo_to_pdf_creating">Creating PDF…</string>
+    <string name="photo_to_pdf_empty_title">No photos selected</string>
+    <string name="photo_to_pdf_empty_subtitle">Pick photos from your gallery or take a photo with the camera to build a multi-page PDF.</string>
+    <string name="photo_to_pdf_page_label">Page %1$d</string>
+    <string name="photo_to_pdf_move_up">Move up</string>
+    <string name="photo_to_pdf_move_down">Move down</string>
+    <string name="photo_to_pdf_remove_image">Remove photo</string>
+    <string name="photo_to_pdf_created_snackbar">PDF saved: %1$s</string>
+    <string name="photo_to_pdf_open_action">Open</string>
+    <string name="photo_to_pdf_error_create">Could not create PDF.</string>
+    <string name="photo_to_pdf_error_camera">Could not launch camera.</string>
+
+    <!-- Phase 5: Text Editor -->
+    <string name="text_edit_content_description">Edit</string>
+    <string name="text_read_mode_content_description">Read mode</string>
+    <string name="text_save_content_description">Save</string>
+    <string name="text_saved_snackbar">Changes saved</string>
+    <string name="text_saved_as_snackbar">Saved as new copy</string>
+    <string name="text_save_error_snackbar">Could not save file</string>
+    <string name="text_file_too_large_for_edit">Files larger than 2 MB cannot be edited.</string>
+    <string name="text_discard_dialog_title">Discard unsaved changes?</string>
+    <string name="text_discard_dialog_message">Your unsaved edits will be lost.</string>
+    <string name="text_discard_dialog_cancel">Cancel</string>
+    <string name="text_discard_dialog_confirm">Discard</string>
+
+    <!-- Phase 5: PPTX Presentation Mode -->
+    <string name="pptx_presentation_mode_enter">Presentation Mode</string>
+    <string name="pptx_presentation_mode_exit">Exit presentation mode</string>
+    <string name="pptx_previous_slide">Previous slide</string>
+    <string name="pptx_next_slide">Next slide</string>
+    <string name="pptx_slide_image_content_description">Slide image</string>
 </resources>
